@@ -1,3 +1,5 @@
+#include <cassert>
+#include <string>
 #include <catch.hpp>
 
 #include "metatomic.h"
@@ -45,5 +47,92 @@ TEST_CASE("Load plugins") {
     CHECK(std::string(error_message) == (
         "invalid parameter: can not register plugin 'bad-abi-plugin': "
         "plugin ABI version is 2, but metatomic expects 1"
+    ));
+}
+
+static mta_status_t load_inner(
+    const char* load_from,
+    const char* options_json,
+    mta_model_t* model
+) {
+    (void)load_from;
+    (void)options_json;
+    assert(model != nullptr);
+
+    *model = mta_model_t{};
+    return MTA_SUCCESS;
+}
+
+static mta_status_t load_wrapper(
+    const char* load_from,
+    const char* options_json,
+    mta_model_t* model
+) {
+    (void)load_from;
+    (void)options_json;
+    assert(model != nullptr);
+
+    return mta_load_model("nowhere", "{}", "test-inner", model);
+}
+
+TEST_CASE("Load wrapped model") {
+    struct mta_model_t model;
+    auto status = mta_register_plugin(mta_plugin_t{
+        MTA_ABI_VERSION,
+        "test-inner",
+        load_inner
+    });
+    REQUIRE(status == MTA_SUCCESS);
+    status = mta_register_plugin(mta_plugin_t{
+        MTA_ABI_VERSION,
+        "test-wrapper",
+        load_wrapper
+    });
+    REQUIRE(status == MTA_SUCCESS);
+    status = mta_load_model("nowhere", "{}", "test-wrapper", &model);
+    CHECK(status == MTA_SUCCESS);
+}
+
+static mta_status_t load_registering(
+    const char* load_from,
+    const char* options_json,
+    mta_model_t* model
+) {
+    (void)load_from;
+    (void)options_json;
+    assert(model != nullptr);
+
+    auto status = mta_register_plugin(mta_plugin_t{
+        MTA_ABI_VERSION,
+        "test-register-again",
+        load_registering
+    });
+    if (status != MTA_SUCCESS) {
+        return status;
+    }
+
+    *model = mta_model_t{};
+    return MTA_SUCCESS;
+}
+
+TEST_CASE("Cannot register plugin while loading model") {
+    struct mta_model_t model;
+    auto status = mta_register_plugin(mta_plugin_t{
+        MTA_ABI_VERSION,
+        "test-registering",
+        load_registering
+    });
+    REQUIRE(status == MTA_SUCCESS);
+    status = mta_load_model("nowhere", "{}", "test-registering", &model);
+    CHECK(status == MTA_INVALID_PARAMETER_ERROR);
+
+    const char* error_message;
+    const char* error_origin;
+    status = mta_last_error(&error_message, &error_origin, nullptr);
+    REQUIRE(status == MTA_SUCCESS);
+
+    CHECK(std::string(error_origin) == "metatomic-core");
+    CHECK(std::string(error_message) == (
+        "invalid parameter: can not register plugin 'test-register-again' while a model is being loaded"
     ));
 }

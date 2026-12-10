@@ -29,6 +29,9 @@ pub struct mta_plugin_t {
     /// loading the model, it should return another status code and save an
     /// error message with `mta_set_last_error`.
     ///
+    /// This callback can load other models with `mta_load_model` (for example
+    /// to wrap them), but can not register new plugins.
+    ///
     /// @param load_from a null-terminated UTF-8 string describing where to load
     ///     the model from (e.g. a file path, a model name, etc.). The
     ///     interpretation of this string is up to the plugin.
